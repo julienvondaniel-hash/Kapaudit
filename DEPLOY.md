@@ -1,84 +1,58 @@
-# Kapaudit — Déploiement (Supabase + Vercel + Stripe)
+# Kapaudit — Déploiement (100 % client, sans backend)
 
-Ce dépôt contient tout le nécessaire pour la version SaaS. **Ce qui est fourni ici**
-(infrastructure + backend) est complet ; **le câblage de la page de connexion et du
-tableau de bord des dossiers dans l'app (Phase D)** est l'étape suivante.
+Kapaudit est un **générateur d'audits patrimoniaux entièrement côté navigateur** :
+la saisie, les calculs, la génération du **PowerPoint (.pptx)** et du livret imprimable
+se font localement, sans serveur. **Aucune dépendance** à Supabase, Vercel ou Stripe.
 
-## Fichiers du dépôt (à pousser sur GitHub)
+- **Données** : enregistrées dans le **navigateur** (localStorage) + **export / import JSON**
+  (boutons dans l'app). Rien n'est envoyé sur Internet.
+- **Aucun compte, aucun paiement, aucune base de données.**
+- **Marque blanche** : logo et mentions du cabinet portés par les documents générés.
 
-| Fichier | Rôle | Où |
-|---|---|---|
-| `supabase/schema.sql` | Schéma base + RLS + fonctions (crédits, création dossier) | Supabase → SQL Editor |
-| `api/checkout.js` | Fonction Vercel : crée la session de paiement Stripe | Vercel (serverless) |
-| `api/stripe-webhook.js` | Fonction Vercel : crédite le compte après paiement | Vercel (serverless) |
-| `vercel.json` | Config Vercel (site = `docs/`, fonctions = `api/`) | racine |
-| `package.json` | Dépendances des fonctions (`stripe`, `@supabase/supabase-js`) | racine |
-| `.env.example` | Modèle des variables d'environnement (valeurs → Vercel) | racine |
-| `docs/js/hexa-config.js` | Config front PUBLIQUE (URL + clés publiques) | front |
-| `docs/js/hexa-cloud.js` | Couche cloud (auth, dossiers, crédits, paiement) — inerte tant que non configurée | front |
-| `docs/js/hexa-saas.js` | Interface SaaS : écran de connexion + tableau de bord des dossiers + crédits | front |
+## Contenu du dépôt
 
-> Les clés **secrètes** (`service_role`, `sk_…`, `whsec_…`) ne figurent **jamais** dans le
-> dépôt : elles se saisissent dans **Vercel → Environment Variables** (cf. `.env.example`).
+| Élément | Rôle |
+|---|---|
+| `docs/index.html` | page de l'application |
+| `docs/css/` | styles |
+| `docs/js/` | logique : `app.js`, `hexa-brand/compute/content/form/print/slides/succession.js`, `logo-data.js` |
+| `build_standalone.py` | fabrique un **fichier HTML autonome** unique (tout inliné) |
+| `README.md` | présentation |
 
-## Étapes
+> Seule ressource externe : la bibliothèque **PptxGenJS**, chargée depuis un CDN
+> (jsdelivr, repli unpkg). Pour un usage **100 % hors-ligne**, la vendoriser localement.
 
-### 1. Supabase
-1. Créer le projet (**région UE**).
-2. **SQL Editor** → coller `supabase/schema.sql` → **Run**.
-3. **Authentication → Email** activé ; **inscription libre = OFF** ; **Site URL** = l'URL Vercel.
-4. Noter : *Project URL*, *anon key* (publique), *service_role key* (secrète).
+## Déployer — 3 options
 
-### 2. Stripe (mode Test d'abord)
-1. **Products** → « Crédit dossier » → **Price 50,00 € EUR** (one-off, HT) → noter le **Price ID**.
-2. **API keys** → noter *Secret key* (`sk_…`) et *Publishable key* (`pk_…`).
-3. **Webhooks** → endpoint `https://<app>.vercel.app/api/stripe-webhook`, événement
-   `checkout.session.completed` → noter le *Signing secret* (`whsec_…`).
-4. (Recommandé) activer **Stripe Tax** pour la TVA.
+### A. GitHub Pages (recommandé, gratuit)
+1. Repo → **Settings → Pages**.
+2. **Source : Deploy from a branch** → branche `main`, dossier **`/docs`** → **Save**.
+3. Site publié sur `https://<utilisateur>.github.io/Kapaudit/` sous quelques minutes.
 
-### 3. Vercel
-1. **Add New → Project** → importer le dépôt GitHub. **Root Directory = racine du dépôt**
-   (le site est servi depuis `docs/` via `vercel.json`, les fonctions depuis `api/`).
-2. **Settings → Environment Variables** (voir `.env.example`) :
-   `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
-   `STRIPE_PRICE_ID`, `APP_URL`.
-3. **Deploy**.
+### B. Hébergement statique (Netlify, Cloudflare Pages, OVH, serveur web…)
+Publier le **contenu du dossier `docs/`** à la racine du site. Aucune configuration
+serveur ni variable d'environnement.
 
-### 4. Front-end
-Éditer `docs/js/hexa-config.js` avec les **valeurs publiques** :
-```js
-window.HEXA_CONFIG = {
-  supabaseUrl: "https://VOTRE-PROJET.supabase.co",
-  supabaseAnonKey: "eyJhbGci...",       // clé anon publique
-  stripePublishableKey: "pk_test_..."
-};
+### C. Fichier autonome (sans aucun serveur)
+```bash
+python build_standalone.py
 ```
-(Laisser vide = l'app reste en mode local, comme aujourd'hui.)
+Produit un **seul fichier `.html`** (styles + scripts inlinés) que l'on ouvre directement
+dans un navigateur ou que l'on distribue (clé USB, e-mail, intranet).
 
-### 5. Recette (Test)
-- Créer un utilisateur (Authentication → Users → Invite), lui offrir des crédits de test :
-  `insert into public.credit_ledger(owner, delta, reason) values ('<uuid>', 3, 'offert');`
-- Acheter un crédit avec une **carte de test Stripe** → vérifier que le webhook ajoute le crédit.
-- Créer un dossier → le solde diminue de 1 ; générer PPTX/livret (illimité).
+## Utilisation
+- **Charger l'exemple** : jeu de démonstration « Monsieur et Madame X ».
+- **Vider le dossier** : repartir d'un dossier vierge.
+- **Exporter / Importer (JSON)** : sauvegarder un dossier dans un fichier et le recharger
+  (autre machine, archivage, partage).
+- **Générer** : télécharge la présentation **.pptx**. **Livret** : aperçu imprimable
+  (PDF via l'impression du navigateur).
 
-## Phase D — interface SaaS (faite)
-Câblée dans l'application (`docs/index.html` charge `hexa-config.js` + `hexa-cloud.js` +
-`hexa-saas.js` après `app.js`) :
-- **écran de connexion** (Supabase Auth, comptes sur invitation) ;
-- **tableau de bord « Mes dossiers »** : lister / ouvrir / nouveau / supprimer, avec
-  **enregistrement cloud automatique** (différé) du dossier ouvert ;
-- **bandeau essai gratuit + solde de crédits** et bouton **« Acheter (50 € HT) »**.
+## Vérifier qu'il n'y a aucun backend
+**DevTools → onglet Réseau**, puis utiliser l'app : aucune requête vers `supabase.co`,
+Stripe ou une API `/api/…`. Tout est local.
 
-Le mode cloud ne s'active que si `hexa-config.js` est renseigné ; sinon l'app reste en mode
-local (localStorage). Le **fichier autonome** reste 100 % local — les scripts cloud en sont
-retirés par `build_standalone.py`.
-
-Reste à finaliser pour la mise en production :
-1. **Stripe** : renseigner `stripePublishableKey` (`pk_…`) dans `hexa-config.js` et le
-   `STRIPE_PRICE_ID` côté Vercel pour activer le bouton d'achat (inutile pendant l'essai 30 j).
-2. **Recette navigateur** : inviter un utilisateur (Authentication → Users → Invite), se
-   connecter, créer / ouvrir un dossier, générer PPTX + livret, tester l'achat (carte de test).
-
-## Rappel conformité
-Hébergement UE, RGPD (responsable de traitement, information des clients, DPA Supabase/Vercel/
-Stripe), TVA/facturation (« 50 € HT »), CGV/CGU/mentions légales, 2FA sur tous les comptes.
+## Confidentialité
+Les données saisies **restent dans le navigateur** (localStorage) et dans les fichiers JSON
+exportés. Pour effacer : bouton **Vider le dossier**, ou vider les données de site du
+navigateur.
