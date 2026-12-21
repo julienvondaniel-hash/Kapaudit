@@ -11,7 +11,6 @@
   var LS_KEY = "hexa_etude_data_v12";
   var BUILD = "2026-06-13 · kapaudit";
   var state = { data: null };
-  var subscribers = [];        // couche SaaS : notifiée après chaque modification
   var faviconEl = null;
   // Favicon Kapaudit (marque de la PLATEFORME). Distinct des documents générés,
   // qui restent en marque blanche (logo + mentions du cabinet).
@@ -32,10 +31,6 @@
     window.HEXA_MODULES.forEach(function (m) { d.modules[m.id] = m.def; });
     return d;
   }
-
-  // Mode cloud (Supabase) actif ? En mode cloud, Supabase est la SEULE source des
-  // données client : rien n'est persisté dans le navigateur (localStorage).
-  function cloudMode() { return !!(window.HexaCloud && window.HexaCloud.enabled); }
 
   // Vide récursivement les valeurs en conservant la STRUCTURE : listes → [],
   // scalaires → "". Base d'un dossier vierge à partir du gabarit d'exemple.
@@ -109,7 +104,6 @@
 
   // ------- persistance -------
   function save() {
-    if (cloudMode()) return;   // cloud : Supabase = seule source ; hexa-saas gère l'enregistrement
     try { localStorage.setItem(LS_KEY, JSON.stringify(state.data)); } catch (e) {}
   }
   function onChange() {
@@ -119,10 +113,8 @@
     if (state.data._objectifsRepopulated) { state.data._objectifsRepopulated = false; rebuild(); }
     else { window.HexaForm.refreshComputed(state.data); }
     flagDirty();
-    for (var i = 0; i < subscribers.length; i++) { try { subscribers[i](state.data); } catch (e) {} }
   }
   function flagDirty() {
-    if (cloudMode()) return;   // cloud : indicateur piloté par hexa-saas (« Enregistré dans le cloud ✓ »)
     var s = $("saveState"); if (s) { s.textContent = "Enregistré localement ✓"; s.classList.add("saved"); }
   }
 
@@ -222,14 +214,11 @@
     reader.readAsText(file);
   }
 
-  // Remplace intégralement le dossier courant (vider / charger l'exemple) et
-  // propage aux abonnés (enregistrement cloud) — contrairement à setData qui sert
-  // à OUVRIR un dossier déjà stocké dans Supabase.
+  // Remplace intégralement le dossier courant (vider / charger l'exemple).
   function applyLoadedData(obj) {
     state.data = obj;
     window.HexaCompute.syncDerived(state.data);
     save(); flagDirty(); rebuild(); lastPersonsKey = personsKey();
-    for (var i = 0; i < subscribers.length; i++) { try { subscribers[i](state.data); } catch (e) {} }
   }
 
   function resetDefaults() {
@@ -252,11 +241,9 @@
     var verEl = document.querySelector(".appbar-titles p");
     if (verEl) verEl.insertAdjacentHTML("beforeend", ' <span style="opacity:.55;font-size:11px;font-weight:600">— build ' + BUILD + "</span>");
     var saved = null;
-    // Cloud : aucune donnée client en local (on purge un éventuel ancien cache) ;
-    // le dossier réel est chargé depuis Supabase après connexion. Sinon (autonome) :
-    // reprise du cache local. Dans les deux cas, démarrage à VIDE (plus de démo auto).
-    if (cloudMode()) { try { localStorage.removeItem(LS_KEY); } catch (e) {} }
-    else { try { saved = JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) {} }
+    // Reprise du cache local (localStorage) ; démarrage à VIDE si aucun cache
+    // (plus de démo auto — « Charger l'exemple » reste disponible).
+    try { saved = JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) {}
     state.data = (saved && saved.doc) ? saved : emptyData();
     if (!state.data.modules) { state.data.modules = {}; window.HEXA_MODULES.forEach(function (m) { state.data.modules[m.id] = m.def; }); }
     window.HexaCompute.syncDerived(state.data);
@@ -285,29 +272,6 @@
       $("btnExpand").textContent = open ? "Tout réduire" : "Tout déplier";
     });
   }
-
-  // ---- API pour la couche SaaS (hexa-saas.js) ----
-  // Définie dans tous les cas mais utilisée UNIQUEMENT quand HexaCloud est
-  // configuré. En mode local (fichier autonome), personne ne l'appelle : le
-  // comportement localStorage reste strictement inchangé.
-  window.HexaApp = {
-    // Données courantes du formulaire (valeurs dérivées à jour).
-    getData: function () { window.HexaCompute.syncDerived(state.data); return state.data; },
-    // Charge un dossier dans le formulaire (ouverture d'une étude cloud).
-    setData: function (obj) {
-      if (!obj || !obj.doc) return;
-      if (!obj.modules) { obj.modules = {}; window.HEXA_MODULES.forEach(function (m) { obj.modules[m.id] = m.def; }); }
-      state.data = obj; window.HexaCompute.syncDerived(state.data);
-      save(); rebuild(); lastPersonsKey = personsKey();
-    },
-    // Nouveau dossier = modèle VIERGE (l'appelant fixe le nom du client).
-    newData: function () { return emptyData(); },
-    // S'abonner aux modifications (pour l'enregistrement cloud différé).
-    subscribe: function (cb) { if (typeof cb === "function") subscribers.push(cb); },
-    // Purge le cache local + recharge le modèle (déconnexion : aucune donnée
-    // client ne subsiste dans le navigateur).
-    clearLocal: function () { try { localStorage.removeItem(LS_KEY); } catch (e) {} state.data = emptyData(); window.HexaCompute.syncDerived(state.data); rebuild(); lastPersonsKey = personsKey(); }
-  };
 
   document.addEventListener("DOMContentLoaded", init);
 })();
